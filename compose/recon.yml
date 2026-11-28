@@ -1,0 +1,53 @@
+# Stage 1 - Recon (P4: Information Gathering & Attack Surface).
+#  - ns1   : authoritative DNS server for the lab.local zone (deliberately allows zone transfer).
+#  - recon : Kali tools for ACTIVE recon. Only on the `targets` network: it can reach the lab, NOT the internet.
+#  - osint : the same tools for PASSIVE recon/OSINT. Only on `edge`: it can reach the internet, NOT the lab.
+# The two containers are split deliberately so the passive/active boundary and scope stay clear.
+
+services:
+  ns1:
+    image: ubuntu/bind9:${BIND9_TAG:-latest}
+    container_name: seclab-ns1
+    profiles: ["recon", "all"]
+    restart: "no"
+    volumes:
+      - ./dns:/etc/bind:ro
+    networks:
+      targets:
+        ipv4_address: ${NS1_IP:-172.30.10.53}
+
+  recon:
+    build: ./recon
+    image: seclab/recon:local
+    container_name: seclab-recon
+    hostname: recon
+    profiles: ["recon", "all"]
+    restart: "no"
+    dns:
+      - ${NS1_IP:-172.30.10.53}
+    dns_search:
+      - lab.local
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      LAB_SUBNET: ${LAB_SUBNET:-172.30.10.0/24}
+      # Lab infrastructure skipped when recon targets the whole subnet (gateway, nessus, openvas, zap, dns)
+      SKIP_IPS: "${GATEWAY_IP:-172.30.10.2} ${NESSUS_IP:-172.30.10.20} ${OPENVAS_IP:-172.30.10.30} ${ZAP_IP:-172.30.10.40} ${NS1_IP:-172.30.10.53}"
+    volumes:
+      - ./recon/output:/recon/output
+    networks:
+      targets:
+        ipv4_address: ${RECON_IP:-172.30.10.5}
+
+  osint:
+    build: ./recon
+    image: seclab/recon:local
+    container_name: seclab-osint
+    hostname: osint
+    profiles: ["recon", "all"]
+    restart: "no"
+    volumes:
+      - ./recon/output:/recon/output
+    networks:
+      - edge

@@ -1,3 +1,0 @@
-.env
-recon/output/*
-!recon/output/.gitkeep

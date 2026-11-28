@@ -1,0 +1,26 @@
+# Base: project name and networks shared by every stage.
+# The ./lab script always loads this file first.
+name: seclab
+
+networks:
+  # Lab network: targets, recon tools, and scanners.
+  # internal: true = no route to the internet or the LAN, not reachable from the host.
+  targets:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${LAB_SUBNET:-172.30.10.0/24}
+
+  # DVWA backend (DVWA <-> MariaDB only). The database is not visible to the recon tools.
+  dvwa-backend:
+    internal: true
+
+  # Internal Greenbone plumbing (gvmd, redis, postgres, feeds).
+  gvm:
+    internal: true
+
+  # The only network with internet access. Used only by services that must
+  # publish a UI on 127.0.0.1 or download updates: gateway, ZAP, Greenbone nginx,
+  # Nessus, and the osint container (which has NO access to the lab network).
+  edge:
+    driver: bridge

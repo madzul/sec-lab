@@ -1,13 +1,7 @@
-# Vulnerability scanning lab: recon box + Metasploitable2 + Greenbone/OpenVAS + Nessus
-# - Metasploitable2 lives ONLY on an internal network (no host ports, no internet).
-# - Greenbone and Nessus web UIs are published on 127.0.0.1 only.
-# - Greenbone and Nessus are optional, enabled through compose profiles.
-# For authorized local practice only.
-#
-# Greenbone services are adapted from the official Greenbone Community Edition
-# compose file: https://github.com/greenbone/docs (src/_static/compose.yaml)
-
-name: vuln-scan-lab
+# Stage 2a - Greenbone Community Edition / OpenVAS (P5).
+# Adapted from the official Greenbone compose (https://github.com/greenbone/docs, src/_static/compose.yaml).
+# Changes: profiles, GSA UI only on 127.0.0.1 (HTTPS 9443 instead of 443), and the ospd-openvas scanner
+# joins the `targets` network so it can reach Metasploitable2. Feeds ship as images: no internet at runtime.
 
 x-gb-restart: &gb-restart
   deploy:
@@ -15,60 +9,6 @@ x-gb-restart: &gb-restart
       condition: any
 
 services:
-  # ───────────────────────── Target ─────────────────────────
-  metasploitable2:
-    image: tleemcjr/metasploitable2:${MSF2_TAG:-latest}
-    container_name: lab-metasploitable2
-    hostname: metasploitable
-    restart: unless-stopped
-    tty: true
-    command: ["sh", "-c", "/bin/services.sh && tail -f /dev/null"]
-    networks:
-      lab-targets:
-        ipv4_address: ${MSF2_IP:-172.30.10.10}
-
-  # ───────────────────────── Recon ─────────────────────────
-  # Kali-based recon box (nmap, whatweb, gobuster, nikto, enum4linux, ...).
-  # Built with internet, but runs ONLY on lab-targets (no internet, no host ports).
-  recon:
-    build: ./recon
-    image: vuln-scan-lab/recon:local
-    container_name: lab-recon
-    hostname: recon
-    profiles: ["recon", "all"]
-    restart: unless-stopped
-    cap_add:
-      - NET_ADMIN
-      - NET_RAW
-    environment:
-      LAB_SUBNET: ${LAB_SUBNET:-172.30.10.0/24}
-      NESSUS_IP: ${NESSUS_IP:-172.30.10.20}
-      OPENVAS_IP: ${OPENVAS_IP:-172.30.10.30}
-    volumes:
-      - ./recon/output:/recon/output
-    networks:
-      lab-targets:
-        ipv4_address: ${RECON_IP:-172.30.10.40}
-
-  # ───────────────────────── Nessus ─────────────────────────
-  nessus:
-    image: tenable/nessus:${NESSUS_TAG:-latest-ubuntu}
-    container_name: lab-nessus
-    profiles: ["nessus", "all"]
-    restart: unless-stopped
-    environment:
-      ACTIVATION_CODE: ${NESSUS_ACTIVATION_CODE:-}
-      USERNAME: ${NESSUS_USERNAME:-admin}
-      PASSWORD: ${NESSUS_PASSWORD:-}
-      AUTO_UPDATE: ${NESSUS_AUTO_UPDATE:-all}
-    ports:
-      - "127.0.0.1:${NESSUS_PORT:-8834}:8834"
-    networks:
-      lab-targets:
-        ipv4_address: ${NESSUS_IP:-172.30.10.20}
-      lab-edge: {}   # Nessus needs internet to activate and download plugins
-
-  # ──────────────────── Greenbone / OpenVAS ────────────────────
   vulnerability-tests:
     image: registry.community.greenbone.net/community/vulnerability-tests
     profiles: ["greenbone", "all"]
@@ -249,7 +189,7 @@ services:
 
   nginx:
     image: registry.community.greenbone.net/community/nginx:latest
-    container_name: lab-greenbone-web
+    container_name: seclab-greenbone-web
     profiles: ["greenbone", "all"]
     <<: *gb-restart
     ports:
@@ -266,7 +206,7 @@ services:
         condition: service_healthy
       gsad:
         condition: service_started
-    networks: [gvm, lab-edge]
+    networks: [gvm, edge]
 
   configure-openvas:
     image: registry.community.greenbone.net/community/openvas-scanner:${GB_TAG:-stable}
@@ -330,7 +270,7 @@ services:
         aliases: [openvasd]
 
   # The actual scanner: sits on gvm (to talk to gvmd/redis/openvasd)
-  # AND on lab-targets (to reach Metasploitable).
+  # AND on targets (to reach Metasploitable2).
   ospd-openvas:
     image: registry.community.greenbone.net/community/ospd-openvas:${GB_TAG:-stable}
     profiles: ["greenbone", "all"]
@@ -370,7 +310,7 @@ services:
         condition: service_healthy
     networks:
       gvm: {}
-      lab-targets:
+      targets:
         ipv4_address: ${OPENVAS_IP:-172.30.10.30}
 
   gvm-tools:
@@ -383,20 +323,6 @@ services:
       - gvmd
       - ospd-openvas
     networks: [gvm]
-
-networks:
-  # Targets + scanners. internal: true = no internet egress, not reachable from LAN.
-  lab-targets:
-    internal: true
-    ipam:
-      config:
-        - subnet: ${LAB_SUBNET:-172.30.10.0/24}
-  # Greenbone internal plumbing (feeds come from images, no internet needed at runtime).
-  gvm:
-    internal: true
-  # Needed to publish UIs on 127.0.0.1 and for Nessus activation/plugin updates.
-  lab-edge:
-    driver: bridge
 
 volumes:
   gpg_data_vol:

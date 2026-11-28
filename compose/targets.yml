@@ -1,0 +1,69 @@
+# Target lab yang sengaja rentan. Seluruhnya hanya di network internal `targets`
+# (tanpa internet, tanpa port ke host). Diakses dari host lewat ZAP/gateway (web)
+# atau dari container recon/scanner.
+
+services:
+  metasploitable2:
+    # Community image (not an official Rapid7 release). Pin MSF2_TAG to a digest for a reproducible lab.
+    image: tleemcjr/metasploitable2:${MSF2_TAG:-latest}
+    container_name: seclab-metasploitable2
+    hostname: metasploitable
+    profiles: ["recon", "greenbone", "nessus", "all"]
+    restart: "no"
+    tty: true
+    command: ["sh", "-c", "/bin/services.sh && tail -f /dev/null"]
+    networks:
+      targets:
+        ipv4_address: ${MSF2_IP:-172.30.10.10}
+
+  juice-shop:
+    image: bkimminich/juice-shop:${JUICESHOP_TAG:-latest}
+    container_name: seclab-juice-shop
+    profiles: ["recon", "web", "all"]
+    restart: "no"
+    networks:
+      targets:
+        ipv4_address: ${JUICESHOP_IP:-172.30.10.21}
+
+  dvwa:
+    image: ghcr.io/digininja/dvwa:${DVWA_TAG:-latest}
+    container_name: seclab-dvwa
+    profiles: ["recon", "web", "all"]
+    restart: "no"
+    environment:
+      DB_SERVER: dvwa-db
+      DB_DATABASE: dvwa
+      DB_USER: dvwa
+      DB_PASSWORD: ${DVWA_DB_PASSWORD:-p@ssw0rd}
+      DEFAULT_SECURITY_LEVEL: ${DVWA_SECURITY_LEVEL:-low}
+    depends_on:
+      dvwa-db:
+        condition: service_healthy
+    networks:
+      targets:
+        ipv4_address: ${DVWA_IP:-172.30.10.22}
+      dvwa-backend: {}
+
+  dvwa-db:
+    image: mariadb:${MARIADB_TAG:-10}
+    container_name: seclab-dvwa-db
+    profiles: ["recon", "web", "all"]
+    restart: "no"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DVWA_DB_ROOT_PASSWORD:-dvwa-root}
+      MYSQL_DATABASE: dvwa
+      MYSQL_USER: dvwa
+      MYSQL_PASSWORD: ${DVWA_DB_PASSWORD:-p@ssw0rd}
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - dvwa-db:/var/lib/mysql
+    networks:
+      - dvwa-backend
+
+volumes:
+  dvwa-db:

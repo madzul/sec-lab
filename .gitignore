@@ -1,3 +1,5 @@
 .env
 zap/reports/*
 !zap/reports/.gitkeep
+recon/output/*
+!recon/output/.gitkeep

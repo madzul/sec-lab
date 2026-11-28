@@ -62,7 +62,7 @@ stage_services() {
 
 stage_web() {
   for h in $(hosts); do
-    for port in 80 8080 8180; do
+    for port in 80 3000 8080 8180; do
       has_port "$port" || continue
       local url="http://$h:$port"
       log "4. Web enum $url"
@@ -133,7 +133,7 @@ stage_summary() {
 if [[ "$TARGET" == */* ]]; then
   stage_discovery
   for h in $(grep 'Status: Up' "$OUT/01-discovery.gnmap" | awk '{print $2}'); do
-    case " $(hostname -I) ${NESSUS_IP:-} ${OPENVAS_IP:-} " in *" $h "*) continue ;; esac  # skip self + scanners
+    case " $(hostname -I) ${SKIP_IPS:-} " in *" $h "*) continue ;; esac  # skip self + lab infrastructure
     "$0" "$h" "$STAGE"
   done
   exit 0

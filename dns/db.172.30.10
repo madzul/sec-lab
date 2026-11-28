@@ -1,0 +1,10 @@
+; Reverse zone for 172.30.10.0/24 (lab network).
+$TTL 3600
+@       IN SOA  ns1.lab.local. admin.lab.local. (
+                2026112801 3600 600 604800 300 )
+        IN NS   ns1.lab.local.
+
+10      IN PTR  legacy.lab.local.
+21      IN PTR  www.lab.local.
+22      IN PTR  dvwa.lab.local.
+53      IN PTR  ns1.lab.local.

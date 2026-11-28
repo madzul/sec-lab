@@ -1,11 +1,13 @@
-# Recon / attacker box for the lab. Built once (needs internet at build time),
-# then runs ONLY on the internal lab-targets network.
+# Recon toolbox for KS-304 (P4). Base: official Kali Linux image.
+# Built once (needs internet at build time). At runtime:
+#   - the `recon` container is ONLY on the lab network (no internet),
+#   - the `osint` container is ONLY on the internet (no lab).
 FROM kalilinux/kali-rolling
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      nmap masscan arp-scan netdiscover fping iputils-ping iproute2 \
-      netcat-openbsd curl wget dnsutils whois \
+      nmap ncat masscan arp-scan netdiscover fping iputils-ping iproute2 traceroute \
+      netcat-openbsd curl wget dnsutils whois tcpdump \
       whatweb nikto gobuster dirb \
       smbclient smbmap enum4linux nbtscan \
       snmp onesixtyone \

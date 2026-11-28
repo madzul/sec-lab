@@ -1,0 +1,22 @@
+# Stage 2b - Nessus Essentials (P5).
+# Nessus needs internet (edge) for activation and plugin downloads.
+# Consequence: from the Nessus UI you could enter targets outside the lab. Scope is
+# limited to Metasploitable2 (172.30.10.10) per the RoE.
+
+services:
+  nessus:
+    image: tenable/nessus:${NESSUS_TAG:-latest-ubuntu}
+    container_name: seclab-nessus
+    profiles: ["nessus", "all"]
+    restart: unless-stopped
+    environment:
+      ACTIVATION_CODE: ${NESSUS_ACTIVATION_CODE:-}
+      USERNAME: ${NESSUS_USERNAME:-admin}
+      PASSWORD: ${NESSUS_PASSWORD:-}
+      AUTO_UPDATE: ${NESSUS_AUTO_UPDATE:-all}
+    ports:
+      - "127.0.0.1:${NESSUS_PORT:-8834}:8834"
+    networks:
+      targets:
+        ipv4_address: ${NESSUS_IP:-172.30.10.20}
+      edge: {}
