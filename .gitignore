@@ -1,0 +1,3 @@
+.env
+zap/reports/*
+!zap/reports/.gitkeep
