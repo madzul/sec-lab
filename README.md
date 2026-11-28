@@ -50,7 +50,10 @@ Perkiraan kebutuhan per tahap (jalankan bergantian; ukur sendiri dengan `docker 
 | Greenbone | ±4 GB | belasan GB (feed) |
 | Nessus | ±4 GB | ±5 GB |
 
-Host Linux paling disarankan. Di Docker Desktop (macOS/Windows) semua tahap tetap bisa berjalan, tetapi Greenbone lebih lambat. Di Mac Apple Silicon, image yang hanya tersedia untuk x86 (misalnya Metasploitable2) berjalan lewat emulasi dan lebih lambat.
+Host Linux paling disarankan. Di Docker Desktop (macOS/Windows) semua tahap tetap bisa berjalan, tetapi Greenbone lebih lambat. Di host ARM (Mac Apple Silicon, Linux arm64), Metasploitable2 hanya tersedia untuk x86 sehingga dijalankan lewat emulasi (`platform: linux/amd64`) dan lebih lambat:
+
+- **Docker Desktop (macOS):** emulasi sudah tersedia. Bila Metasploitable2 langsung berhenti atau layanannya tidak jalan, coba matikan *Settings → General → Use Rosetta for x86_64/amd64 emulation* agar Docker memakai QEMU, lalu `./lab down` dan `./lab up` lagi.
+- **Linux arm64:** pasang emulasi sekali dengan `docker run --privileged --rm tonistiigi/binfmt --install amd64`.
 
 ## Mulai cepat
 
@@ -196,6 +199,7 @@ Context ZAP, login DVWA (form-based authentication), pengecualian `logout.php`/`
 | DVWA | `DVWA_DB_PASSWORD`, `DVWA_DB_ROOT_PASSWORD`, `DVWA_SECURITY_LEVEL` | `p@ssw0rd`, `dvwa-root`, `low` |
 | Greenbone | `GSA_ADMIN_PASSWORD` | kosong (ditanyakan oleh `./lab gb-password`) |
 | Nessus | `NESSUS_ACTIVATION_CODE`, `NESSUS_USERNAME`, `NESSUS_PASSWORD`, `NESSUS_AUTO_UPDATE` | kosong, `admin`, kosong, `all` |
+| Platform | `MSF2_PLATFORM` | `linux/amd64` |
 | Tag image | `JUICESHOP_TAG`, `DVWA_TAG`, `MARIADB_TAG`, `ZAP_TAG`, `NGINX_TAG`, `BIND9_TAG`, `MSF2_TAG`, `NESSUS_TAG`, `GB_TAG` | `latest`, `latest`, `10`, `stable`, `stable-alpine`, `latest`, `latest`, `latest-ubuntu`, `stable` |
 
 Jika subnet bentrok dengan network lain di laptop, ubah `LAB_SUBNET` **dan** semua `*_IP` ke subnet baru, lalu sesuaikan alamat di `dns/db.lab.local` dan `dns/db.172.30.10`. Untuk satu kelas, pin tag image ke versi atau digest yang sama agar hasil lab bisa dibandingkan.
@@ -305,6 +309,8 @@ Jika subnet bentrok dengan network lain di laptop, ubah `LAB_SUBNET` **dan** sem
 | GSA "service is not responding" / scan 0 hasil | gvmd masih memuat feed; cek `./lab logs gvmd` dan Feed Status; set Alive Test `Consider Alive` |
 | Nessus macet di *Initializing* | Cek internet host dan `./lab logs nessus` |
 | Kode aktivasi Nessus ditolak | Container dibuat ulang dan aktivasi ulang; reset kode di akun Tenable |
-| Metasploitable2 tidak merespons | Beri waktu ±30 detik setelah start; cek `./lab logs metasploitable2` |
+| Metasploitable2 tidak merespons | Beri waktu ±30 detik setelah start (lebih lama di host ARM); cek `./lab logs metasploitable2` |
+| `platform (linux/amd64) does not match the detected host platform` | Host ARM; lihat bagian Prasyarat tentang emulasi |
+| Metasploitable2 langsung `Exited` di host ARM | Emulasi belum tersedia atau tidak cocok; lihat bagian Prasyarat (Rosetta/QEMU) |
 
 Panduan per tahap di `docs/` memuat troubleshooting yang lebih rinci.

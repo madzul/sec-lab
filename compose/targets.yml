@@ -6,6 +6,8 @@ services:
   metasploitable2:
     # Community image (not an official Rapid7 release). Pin MSF2_TAG to a digest for a reproducible lab.
     image: tleemcjr/metasploitable2:${MSF2_TAG:-latest}
+    # Image ini hanya tersedia untuk x86. Di host ARM (Mac Apple Silicon, Linux arm64) Docker memakai emulasi.
+    platform: ${MSF2_PLATFORM:-linux/amd64}
     container_name: seclab-metasploitable2
     hostname: metasploitable
     profiles: ["recon", "greenbone", "nessus", "all"]
