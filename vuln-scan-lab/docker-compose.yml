@@ -1,4 +1,4 @@
-# Vulnerability scanning lab: Metasploitable2 + Greenbone/OpenVAS + Nessus
+# Vulnerability scanning lab: recon box + Metasploitable2 + Greenbone/OpenVAS + Nessus
 # - Metasploitable2 lives ONLY on an internal network (no host ports, no internet).
 # - Greenbone and Nessus web UIs are published on 127.0.0.1 only.
 # - Greenbone and Nessus are optional, enabled through compose profiles.
@@ -26,6 +26,29 @@ services:
     networks:
       lab-targets:
         ipv4_address: ${MSF2_IP:-172.30.10.10}
+
+  # ───────────────────────── Recon ─────────────────────────
+  # Kali-based recon box (nmap, whatweb, gobuster, nikto, enum4linux, ...).
+  # Built with internet, but runs ONLY on lab-targets (no internet, no host ports).
+  recon:
+    build: ./recon
+    image: vuln-scan-lab/recon:local
+    container_name: lab-recon
+    hostname: recon
+    profiles: ["recon", "all"]
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      LAB_SUBNET: ${LAB_SUBNET:-172.30.10.0/24}
+      NESSUS_IP: ${NESSUS_IP:-172.30.10.20}
+      OPENVAS_IP: ${OPENVAS_IP:-172.30.10.30}
+    volumes:
+      - ./recon/output:/recon/output
+    networks:
+      lab-targets:
+        ipv4_address: ${RECON_IP:-172.30.10.40}
 
   # ───────────────────────── Nessus ─────────────────────────
   nessus:

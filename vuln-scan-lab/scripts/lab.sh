@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # Helper for the vulnerability scanning lab.
-# Usage: ./scripts/lab.sh {up [target|greenbone|nessus|all]|down|reset|status|logs [svc]|gb-password|targets}
+# Usage: ./scripts/lab.sh {up [target|recon|greenbone|nessus|all]|recon [ip|cidr] [stage]|shell|down|reset|status|logs [svc]|gb-password|targets}
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 [ -f .env ] || cp .env.example .env
 set -a; . ./.env; set +a
 
-ALL_PROFILES=(--profile greenbone --profile nessus)
+ALL_PROFILES=(--profile recon --profile greenbone --profile nessus)
 
 profiles_for() {
   case "${1:-target}" in
     target|"") echo "" ;;
+    recon)     echo "--profile recon" ;;
     greenbone) echo "--profile greenbone" ;;
     nessus)    echo "--profile nessus" ;;
     all)       echo "--profile all" ;;
-    *) echo "Pilihan: target | greenbone | nessus | all" >&2; exit 1 ;;
+    *) echo "Pilihan: target | recon | greenbone | nessus | all" >&2; exit 1 ;;
   esac
 }
 
@@ -36,6 +37,9 @@ case "${1:-}" in
     echo
     echo "Lab berjalan (UI hanya di 127.0.0.1):"
     echo "  Metasploitable2  ${MSF2_IP:-172.30.10.10}  (hanya di network internal lab-targets)"
+    case "$what" in recon|all)
+      echo "  Recon box        ./scripts/lab.sh recon   (atau ./scripts/lab.sh shell)" ;;
+    esac
     case "$what" in greenbone|all)
       echo "  Greenbone (GSA)  http://127.0.0.1:${GSA_PORT:-9392}  (admin / admin, ganti: ./scripts/lab.sh gb-password)"
       echo "                   Sinkronisasi feed pertama bisa 30+ menit." ;;
@@ -44,6 +48,16 @@ case "${1:-}" in
       echo "  Nessus           https://127.0.0.1:${NESSUS_PORT:-8834}  (${NESSUS_USERNAME:-admin} / password di .env)"
       echo "                   Download plugin pertama bisa 15-60 menit." ;;
     esac
+    ;;
+  recon)
+    tgt="${2:-${MSF2_IP:-172.30.10.10}}"; stage="${3:-all}"
+    mkdir -p recon/output
+    docker compose --profile recon up -d --build recon
+    docker compose --profile recon exec recon recon "$tgt" "$stage"
+    ;;
+  shell)
+    docker compose --profile recon up -d --build recon
+    docker compose --profile recon exec recon bash
     ;;
   down)    docker compose "${ALL_PROFILES[@]}" down ;;
   reset)   docker compose "${ALL_PROFILES[@]}" down -v ;;
@@ -58,6 +72,7 @@ case "${1:-}" in
   targets)
     echo "Target scan (dari Greenbone/Nessus):"
     echo "  Metasploitable2  ${MSF2_IP:-172.30.10.10}"
+    echo "  Subnet lab       ${LAB_SUBNET:-172.30.10.0/24}  (recon box: ${RECON_IP:-172.30.10.40})"
     ;;
   *) sed -n '2,3p' "$0"; exit 1 ;;
 esac
