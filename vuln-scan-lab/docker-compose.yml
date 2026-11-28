@@ -1,0 +1,395 @@
+# Vulnerability scanning lab: Metasploitable2 + Greenbone/OpenVAS + Nessus
+# - Metasploitable2 lives ONLY on an internal network (no host ports, no internet).
+# - Greenbone and Nessus web UIs are published on 127.0.0.1 only.
+# - Greenbone and Nessus are optional, enabled through compose profiles.
+# For authorized local practice only.
+#
+# Greenbone services are adapted from the official Greenbone Community Edition
+# compose file: https://github.com/greenbone/docs (src/_static/compose.yaml)
+
+name: vuln-scan-lab
+
+x-gb-restart: &gb-restart
+  deploy:
+    restart_policy:
+      condition: any
+
+services:
+  # ───────────────────────── Target ─────────────────────────
+  metasploitable2:
+    image: tleemcjr/metasploitable2:${MSF2_TAG:-latest}
+    container_name: lab-metasploitable2
+    hostname: metasploitable
+    restart: unless-stopped
+    tty: true
+    command: ["sh", "-c", "/bin/services.sh && tail -f /dev/null"]
+    networks:
+      lab-targets:
+        ipv4_address: ${MSF2_IP:-172.30.10.10}
+
+  # ───────────────────────── Nessus ─────────────────────────
+  nessus:
+    image: tenable/nessus:${NESSUS_TAG:-latest-ubuntu}
+    container_name: lab-nessus
+    profiles: ["nessus", "all"]
+    restart: unless-stopped
+    environment:
+      ACTIVATION_CODE: ${NESSUS_ACTIVATION_CODE:-}
+      USERNAME: ${NESSUS_USERNAME:-admin}
+      PASSWORD: ${NESSUS_PASSWORD:-}
+      AUTO_UPDATE: ${NESSUS_AUTO_UPDATE:-all}
+    ports:
+      - "127.0.0.1:${NESSUS_PORT:-8834}:8834"
+    networks:
+      lab-targets:
+        ipv4_address: ${NESSUS_IP:-172.30.10.20}
+      lab-edge: {}   # Nessus needs internet to activate and download plugins
+
+  # ──────────────────── Greenbone / OpenVAS ────────────────────
+  vulnerability-tests:
+    image: registry.community.greenbone.net/community/vulnerability-tests
+    profiles: ["greenbone", "all"]
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - vt_data_vol:/mnt
+    networks: [gvm]
+
+  notus-data:
+    image: registry.community.greenbone.net/community/notus-data
+    profiles: ["greenbone", "all"]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - notus_data_vol:/mnt
+    networks: [gvm]
+
+  scap-data:
+    image: registry.community.greenbone.net/community/scap-data
+    profiles: ["greenbone", "all"]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - scap_data_vol:/mnt
+    networks: [gvm]
+
+  cert-bund-data:
+    image: registry.community.greenbone.net/community/cert-bund-data
+    profiles: ["greenbone", "all"]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - cert_data_vol:/mnt
+    networks: [gvm]
+
+  dfn-cert-data:
+    image: registry.community.greenbone.net/community/dfn-cert-data
+    profiles: ["greenbone", "all"]
+    environment:
+      KEEP_ALIVE: 1
+    volumes:
+      - cert_data_vol:/mnt
+    depends_on:
+      cert-bund-data:
+        condition: service_healthy
+    networks: [gvm]
+
+  data-objects:
+    image: registry.community.greenbone.net/community/data-objects
+    profiles: ["greenbone", "all"]
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - data_objects_vol:/mnt
+    networks: [gvm]
+
+  report-formats:
+    image: registry.community.greenbone.net/community/report-formats
+    profiles: ["greenbone", "all"]
+    environment:
+      FEED_RELEASE: "24.10"
+      KEEP_ALIVE: 1
+    volumes:
+      - data_objects_vol:/mnt
+    depends_on:
+      data-objects:
+        condition: service_healthy
+    networks: [gvm]
+
+  gpg-data:
+    image: registry.community.greenbone.net/community/gpg-data
+    profiles: ["greenbone", "all"]
+    volumes:
+      - gpg_data_vol:/mnt
+    networks: [gvm]
+
+  redis-server:
+    image: registry.community.greenbone.net/community/redis-server
+    profiles: ["greenbone", "all"]
+    <<: *gb-restart
+    volumes:
+      - redis_socket_vol:/run/redis/
+    networks: [gvm]
+
+  pg-gvm:
+    image: registry.community.greenbone.net/community/pg-gvm:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    <<: *gb-restart
+    volumes:
+      - psql_data_vol:/var/lib/postgresql
+      - psql_socket_vol:/var/run/postgresql
+    depends_on:
+      pg-gvm-migrator:
+        condition: service_completed_successfully
+    networks: [gvm]
+
+  pg-gvm-migrator:
+    image: registry.community.greenbone.net/community/pg-gvm-migrator:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    deploy:
+      restart_policy:
+        condition: none
+    volumes:
+      - psql_data_vol:/var/lib/postgresql
+      - psql_socket_vol:/var/run/postgresql
+    networks: [gvm]
+
+  gvmd:
+    image: registry.community.greenbone.net/community/gvmd:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    <<: *gb-restart
+    volumes:
+      - gvmd_data_vol:/var/lib/gvm
+      - scap_data_vol:/var/lib/gvm/scap-data/
+      - cert_data_vol:/var/lib/gvm/cert-data
+      - data_objects_vol:/var/lib/gvm/data-objects/gvmd
+      - vt_data_vol:/var/lib/openvas/plugins
+      - psql_data_vol:/var/lib/postgresql
+      - gvmd_socket_vol:/run/gvmd
+      - ospd_openvas_socket_vol:/run/ospd
+      - psql_socket_vol:/var/run/postgresql
+    depends_on:
+      pg-gvm:
+        condition: service_started
+      scap-data:
+        condition: service_healthy
+      cert-bund-data:
+        condition: service_healthy
+      dfn-cert-data:
+        condition: service_healthy
+      data-objects:
+        condition: service_healthy
+      report-formats:
+        condition: service_healthy
+    networks: [gvm]
+
+  gsa:
+    image: registry.community.greenbone.net/community/gsa:stable-slim
+    profiles: ["greenbone", "all"]
+    environment:
+      MOUNT_PATH: "/mnt/web"
+      KEEP_ALIVE: 1
+    healthcheck:
+      test: ["CMD-SHELL", "test -e /run/gsa/copying.done"]
+      start_period: 5s
+    volumes:
+      - gsa_data_vol:/mnt/web
+    networks: [gvm]
+
+  gsad:
+    image: registry.community.greenbone.net/community/gsad:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    <<: *gb-restart
+    environment:
+      GSAD_HTTP_ONLY: "true"
+      GSAD_API_ONLY: "true"
+      GSAD_FOREGROUND: "true"
+    volumes:
+      - gvmd_socket_vol:/run/gvmd
+    depends_on:
+      gvmd:
+        condition: service_started
+    networks: [gvm]
+
+  gvm-config:
+    image: registry.community.greenbone.net/community/gvm-config:latest
+    profiles: ["greenbone", "all"]
+    environment:
+      ENABLE_NGINX_CONFIG: "true"
+      ENABLE_TLS_GENERATION: "true"
+    volumes:
+      - nginx_config_vol:/mnt/nginx/configs
+      - nginx_certificates_vol:/mnt/nginx/certs
+    networks: [gvm]
+
+  nginx:
+    image: registry.community.greenbone.net/community/nginx:latest
+    container_name: lab-greenbone-web
+    profiles: ["greenbone", "all"]
+    <<: *gb-restart
+    ports:
+      - "127.0.0.1:${GSA_HTTPS_PORT:-9443}:443"
+      - "127.0.0.1:${GSA_PORT:-9392}:9392"
+    volumes:
+      - nginx_config_vol:/etc/nginx/conf.d:ro
+      - nginx_certificates_vol:/etc/nginx/certs:ro
+      - gsa_data_vol:/usr/share/nginx/html:ro
+    depends_on:
+      gvm-config:
+        condition: service_completed_successfully
+      gsa:
+        condition: service_healthy
+      gsad:
+        condition: service_started
+    networks: [gvm, lab-edge]
+
+  configure-openvas:
+    image: registry.community.greenbone.net/community/openvas-scanner:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    volumes:
+      - openvas_data_vol:/mnt
+      - openvas_log_data_vol:/var/log/openvas
+    command:
+      - /bin/sh
+      - -c
+      - |
+        printf "table_driven_lsc = yes\nopenvasd_server = http://openvasd:80\n" > /mnt/openvas.conf
+        sed "s/127/128/" /etc/openvas/openvas_log.conf | sed 's/gvm/openvas/' > /mnt/openvas_log.conf
+        chmod 644 /mnt/openvas.conf
+        chmod 644 /mnt/openvas_log.conf
+        touch /var/log/openvas/openvas.log
+        chmod 666 /var/log/openvas/openvas.log
+    networks: [gvm]
+
+  openvas:
+    image: registry.community.greenbone.net/community/openvas-scanner:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    volumes:
+      - openvas_data_vol:/etc/openvas
+      - openvas_log_data_vol:/var/log/openvas
+    command:
+      - /bin/sh
+      - -c
+      - |
+        cat /etc/openvas/openvas.conf
+        tail -f /var/log/openvas/openvas.log
+    depends_on:
+      configure-openvas:
+        condition: service_completed_successfully
+    networks: [gvm]
+
+  openvasd:
+    image: registry.community.greenbone.net/community/openvas-scanner:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    <<: *gb-restart
+    environment:
+      OPENVASD_MODE: service_notus
+      GNUPGHOME: /etc/openvas/gnupg
+      LISTENING: 0.0.0.0:80
+    volumes:
+      - openvas_data_vol:/etc/openvas
+      - openvas_log_data_vol:/var/log/openvas
+      - gpg_data_vol:/etc/openvas/gnupg
+      - notus_data_vol:/var/lib/notus
+    depends_on:
+      vulnerability-tests:
+        condition: service_healthy
+      notus-data:
+        condition: service_healthy
+      configure-openvas:
+        condition: service_completed_successfully
+      gpg-data:
+        condition: service_completed_successfully
+    networks:
+      gvm:
+        aliases: [openvasd]
+
+  # The actual scanner: sits on gvm (to talk to gvmd/redis/openvasd)
+  # AND on lab-targets (to reach Metasploitable).
+  ospd-openvas:
+    image: registry.community.greenbone.net/community/ospd-openvas:${GB_TAG:-stable}
+    profiles: ["greenbone", "all"]
+    <<: *gb-restart
+    hostname: ospd-openvas.local
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+    command:
+      [
+        "ospd-openvas", "-f",
+        "--config", "/etc/gvm/ospd-openvas.conf",
+        "--notus-feed-dir", "/var/lib/notus/advisories",
+        "-m", "666",
+      ]
+    volumes:
+      - gpg_data_vol:/etc/openvas/gnupg
+      - vt_data_vol:/var/lib/openvas/plugins
+      - notus_data_vol:/var/lib/notus
+      - ospd_openvas_socket_vol:/run/ospd
+      - redis_socket_vol:/run/redis/
+      - openvas_data_vol:/etc/openvas/
+      - openvas_log_data_vol:/var/log/openvas
+    depends_on:
+      redis-server:
+        condition: service_started
+      gpg-data:
+        condition: service_completed_successfully
+      configure-openvas:
+        condition: service_completed_successfully
+      vulnerability-tests:
+        condition: service_healthy
+      notus-data:
+        condition: service_healthy
+    networks:
+      gvm: {}
+      lab-targets:
+        ipv4_address: ${OPENVAS_IP:-172.30.10.30}
+
+  gvm-tools:
+    image: registry.community.greenbone.net/community/gvm-tools
+    profiles: ["greenbone", "all"]
+    volumes:
+      - gvmd_socket_vol:/run/gvmd
+      - ospd_openvas_socket_vol:/run/ospd
+    depends_on:
+      - gvmd
+      - ospd-openvas
+    networks: [gvm]
+
+networks:
+  # Targets + scanners. internal: true = no internet egress, not reachable from LAN.
+  lab-targets:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${LAB_SUBNET:-172.30.10.0/24}
+  # Greenbone internal plumbing (feeds come from images, no internet needed at runtime).
+  gvm:
+    internal: true
+  # Needed to publish UIs on 127.0.0.1 and for Nessus activation/plugin updates.
+  lab-edge:
+    driver: bridge
+
+volumes:
+  gpg_data_vol:
+  scap_data_vol:
+  cert_data_vol:
+  data_objects_vol:
+  gvmd_data_vol:
+  psql_data_vol:
+  vt_data_vol:
+  notus_data_vol:
+  psql_socket_vol:
+  gvmd_socket_vol:
+  ospd_openvas_socket_vol:
+  redis_socket_vol:
+  openvas_data_vol:
+  openvas_log_data_vol:
+  gsa_data_vol:
+  nginx_config_vol:
+  nginx_certificates_vol:

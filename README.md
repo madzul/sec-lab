@@ -2,6 +2,8 @@
 
 Lab latihan web security lokal berbasis Docker. Semua port hanya di-bind ke `127.0.0.1`, dan target berada di network internal tanpa akses internet.
 
+> Lab vulnerability scanning (Metasploitable2 + Greenbone/OpenVAS + Nessus) ada di folder terpisah: [`vuln-scan-lab/`](vuln-scan-lab/README.md).
+
 > ⚠️ **Hanya untuk latihan lokal yang sah.** DVWA dan Juice Shop sengaja dibuat rentan. Jangan expose ke jaringan publik, dan jangan arahkan ZAP ke sistem yang bukan milik Anda atau tanpa izin tertulis.
 
 ## Isi
@@ -108,5 +110,6 @@ Ubah `.env` untuk port, password DB DVWA, level keamanan default DVWA, dan tag i
 ├── .env.example
 ├── Makefile
 ├── scripts/lab.sh
-└── zap/reports/        # output laporan ZAP (di-ignore git)
+├── zap/reports/        # output laporan ZAP (di-ignore git)
+└── vuln-scan-lab/      # lab terpisah: Metasploitable2 + Greenbone + Nessus
 ```
