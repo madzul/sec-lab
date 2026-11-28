@@ -27,9 +27,15 @@ services:
       - ${NS1_IP:-172.30.10.53}
     dns_search:
       - lab.local
-    working_dir: /work
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    environment:
+      LAB_SUBNET: ${LAB_SUBNET:-172.30.10.0/24}
+      # Lab infrastructure skipped when recon targets the whole subnet (gateway, nessus, openvas, zap, dns)
+      SKIP_IPS: "${GATEWAY_IP:-172.30.10.2} ${NESSUS_IP:-172.30.10.20} ${OPENVAS_IP:-172.30.10.30} ${ZAP_IP:-172.30.10.40} ${NS1_IP:-172.30.10.53}"
     volumes:
-      - ./recon/work:/work
+      - ./recon/output:/recon/output
     networks:
       targets:
         ipv4_address: ${RECON_IP:-172.30.10.5}
@@ -41,8 +47,7 @@ services:
     hostname: osint
     profiles: ["recon", "all"]
     restart: "no"
-    working_dir: /work
     volumes:
-      - ./recon/work:/work
+      - ./recon/output:/recon/output
     networks:
       - edge

@@ -26,7 +26,7 @@ cp .env.example .env          # opsional; ./lab menyalin otomatis
 ./lab down                    # selesai
 ```
 
-Perintah lain: `./lab status`, `./lab logs <service>`, `./lab reset` (hapus data DVWA), `./lab purge` (hapus semua volume termasuk feed Greenbone), `./lab gb-password`, `./lab baseline juice|dvwa`, `./lab fullscan juice`. Jalankan `./lab` tanpa argumen untuk daftar lengkap.
+Perintah lain: `./lab recon [ip|cidr] [stage]` (recon otomatis bertahap), `./lab status`, `./lab logs <service>`, `./lab reset` (hapus data DVWA), `./lab purge` (hapus semua volume termasuk feed Greenbone), `./lab gb-password`, `./lab baseline juice|dvwa`, `./lab fullscan juice`. Jalankan `./lab` tanpa argumen untuk daftar lengkap.
 
 ## Prasyarat
 
@@ -92,7 +92,8 @@ Perbedaan penting: container berbagi kernel host, sehingga deteksi OS, temuan le
 │   ├── nessus.yml       # tahap 2b: Nessus Essentials
 │   └── web.yml          # tahap 3: ZAP, gateway
 ├── recon/Dockerfile     # image tool recon (basis kalilinux/kali-rolling)
-├── recon/work/          # hasil kerja recon (di-ignore git)
+├── recon/recon.sh       # skrip recon otomatis bertahap (menolak target di luar lab)
+├── recon/output/        # hasil recon (di-ignore git)
 ├── dns/                 # konfigurasi BIND untuk zona lab.local
 ├── gateway/nginx.conf   # reverse proxy Juice Shop & DVWA ke 127.0.0.1
 ├── zap/reports/         # laporan ZAP (di-ignore git)

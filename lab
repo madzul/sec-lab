@@ -8,6 +8,7 @@
 #   purge             stop + delete ALL volumes, including Greenbone feeds (re-download on next start)
 #   status            list containers
 #   logs [service]    follow logs
+#   recon [ip|cidr] [stage]  staged automatic recon (default: Metasploitable2, all stages)
 #   shell recon|osint open a shell in the recon container (lab) or osint (internet)
 #   targets           list addresses of the lab targets
 #   check             check isolation: targets reachable, internet not reachable from the lab network
@@ -52,6 +53,7 @@ print_info() {
   echo
   echo "Lab berjalan. Target hanya di network internal ${LAB_SUBNET:-172.30.10.0/24}."
   case "$1" in recon|all)
+    echo "  Recon otomatis bertahap      : ./lab recon [ip|cidr] [stage]"
     echo "  Recon (lab, tanpa internet)  : ./lab shell recon"
     echo "  OSINT (internet, tanpa lab)  : ./lab shell osint"
     echo "  DNS lab                      : ns1.lab.local ${NS1_IP:-172.30.10.53}" ;;
@@ -102,7 +104,7 @@ case "$cmd" in
     stage="${1:-}"
     case "$stage" in recon|web|greenbone|nessus|scan|all) ;; *) die "Pilih stage: ./lab up recon|web|greenbone|nessus|scan|all" ;; esac
     case "$stage" in nessus|scan|all) check_nessus ;; esac
-    mkdir -p "$REPORTS" recon/work; chmod 777 "$REPORTS"
+    mkdir -p "$REPORTS" recon/output; chmod 777 "$REPORTS"
     # shellcheck disable=SC2046
     "${DC[@]}" $(profiles_for "$stage") up -d --build
     print_info "$stage"
@@ -115,6 +117,12 @@ case "$cmd" in
            if [ "$ok" = "ya" ]; then "${DC[@]}" "${ALL[@]}" down -v; else echo "Dibatalkan."; fi ;;
   status)  "${DC[@]}" "${ALL[@]}" ps ;;
   logs)    "${DC[@]}" "${ALL[@]}" logs -f "$@" ;;
+  recon)
+    tgt="${1:-${MSF2_IP:-172.30.10.10}}"; stage="${2:-all}"
+    "${DC[@]}" "${ALL[@]}" ps --services --status running | grep -qx recon \
+      || die "Container recon belum jalan: ./lab up recon"
+    "${DC[@]}" "${ALL[@]}" exec recon recon "$tgt" "$stage"
+    ;;
   shell)
     svc="${1:-recon}"; [[ "$svc" = recon || "$svc" = osint ]] || die "shell recon | shell osint"
     "${DC[@]}" "${ALL[@]}" exec "$svc" bash ;;
@@ -145,5 +153,5 @@ MSG
     echo "[+] Password admin Greenbone diganti." ;;
   baseline) zap_scan zap-baseline.py "${1:-}" ;;
   fullscan) zap_scan zap-full-scan.py "${1:-}" ;;
-  *) sed -n '2,19p' "$0"; exit 1 ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
 esac
