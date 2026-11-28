@@ -1,0 +1,39 @@
+# Stage 3 - Web & API Security Testing (P6-P7).
+# Juice Shop and DVWA (in targets.yml) stay on the internal network.
+# Host access:
+#  - via ZAP (recommended): browser proxy 127.0.0.1:8090 -> http://juice-shop:3000, http://dvwa
+#  - direct via gateway (reverse proxy): http://127.0.0.1:3000, http://127.0.0.1:8081
+# The gateway and ZAP are on `edge` + `targets`; the targets themselves have no internet access.
+
+services:
+  gateway:
+    image: nginx:${NGINX_TAG:-stable-alpine}
+    container_name: seclab-gateway
+    profiles: ["web", "all"]
+    restart: "no"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${JUICESHOP_PORT:-3000}:3000"
+      - "127.0.0.1:${DVWA_PORT:-8081}:8081"
+    networks:
+      targets:
+        ipv4_address: ${GATEWAY_IP:-172.30.10.2}
+      edge: {}
+
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:${ZAP_TAG:-stable}
+    container_name: seclab-zap
+    profiles: ["web", "all"]
+    restart: "no"
+    user: zap
+    command: zap-webswing.sh
+    ports:
+      - "127.0.0.1:${ZAP_WEBSWING_PORT:-8080}:8080"   # ZAP desktop UI in the browser (Webswing)
+      - "127.0.0.1:${ZAP_PROXY_PORT:-8090}:8090"      # ZAP proxy + API
+    volumes:
+      - ./zap/reports:/zap/wrk
+    networks:
+      targets:
+        ipv4_address: ${ZAP_IP:-172.30.10.40}
+      edge: {}

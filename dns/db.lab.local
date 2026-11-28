@@ -1,0 +1,22 @@
+; Fictional zone lab.local for recon practice (KS-304 P4).
+$TTL 3600
+@       IN SOA  ns1.lab.local. admin.lab.local. (
+                2026112801 ; serial
+                3600       ; refresh
+                600        ; retry
+                604800     ; expire
+                300 )      ; negative TTL
+        IN NS   ns1.lab.local.
+        IN MX   10 mail.lab.local.
+        IN TXT  "v=spf1 mx -all"
+
+ns1         IN A     172.30.10.53
+www         IN A     172.30.10.21
+shop        IN CNAME www
+dvwa        IN A     172.30.10.22
+legacy      IN A     172.30.10.10
+mail        IN A     172.30.10.10
+ftp         IN A     172.30.10.10
+intranet    IN A     172.30.10.10
+dev         IN A     172.30.10.22
+dev         IN TXT   "staging environment - do not expose"

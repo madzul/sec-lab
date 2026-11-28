@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# seclab - CLI for the KS-304 lab (Penetration Testing & Vulnerability Assessment)
+#
+# Usage: ./lab <command> [argument]
+#   up <stage>        start a stage: recon | web | greenbone | nessus | scan | all
+#   down              stop all containers (data is kept)
+#   reset             stop + delete target data (DVWA DB); Greenbone feeds and Nessus are kept
+#   purge             stop + delete ALL volumes, including Greenbone feeds (re-download on next start)
+#   status            list containers
+#   logs [service]    follow logs
+#   shell recon|osint open a shell in the recon container (lab) or osint (internet)
+#   targets           list addresses of the lab targets
+#   check             check isolation: targets reachable, internet not reachable from the lab network
+#   gb-password       change the Greenbone admin password
+#   baseline juice|dvwa   ZAP baseline (passive) scan from the CLI
+#   fullscan juice        ZAP full scan (spider + active scan) from the CLI
+set -euo pipefail
+cd "$(dirname "$0")"
+
+[ -f .env ] || cp .env.example .env
+set -a; . ./.env; set +a
+
+FILES=(-f compose/base.yml -f compose/targets.yml -f compose/recon.yml -f compose/web.yml
+       -f compose/greenbone.yml -f compose/nessus.yml)
+DC=(docker compose --project-directory . "${FILES[@]}")
+ALL=(--profile all)
+NET="seclab_targets"
+ZAP_IMG="ghcr.io/zaproxy/zaproxy:${ZAP_TAG:-stable}"
+REPORTS="$(pwd)/zap/reports"
+
+die() { echo "[!] $*" >&2; exit 1; }
+
+profiles_for() {
+  case "${1:-}" in
+    recon)     echo "--profile recon" ;;
+    web)       echo "--profile web" ;;
+    greenbone) echo "--profile greenbone" ;;
+    nessus)    echo "--profile nessus" ;;
+    scan)      echo "--profile greenbone --profile nessus" ;;
+    all)       echo "--profile all" ;;
+    *) die "Stage: recon | web | greenbone | nessus | scan | all" ;;
+  esac
+}
+
+check_nessus() {
+  if [ -z "${NESSUS_ACTIVATION_CODE:-}" ] || [ -z "${NESSUS_PASSWORD:-}" ]; then
+    die "Isi NESSUS_ACTIVATION_CODE dan NESSUS_PASSWORD di .env dulu (kode Essentials gratis dari tenable.com)."
+  fi
+}
+
+print_info() {
+  echo
+  echo "Lab berjalan. Target hanya di network internal ${LAB_SUBNET:-172.30.10.0/24}."
+  case "$1" in recon|all)
+    echo "  Recon (lab, tanpa internet)  : ./lab shell recon"
+    echo "  OSINT (internet, tanpa lab)  : ./lab shell osint"
+    echo "  DNS lab                      : ns1.lab.local ${NS1_IP:-172.30.10.53}" ;;
+  esac
+  case "$1" in web|all)
+    echo "  ZAP UI      http://127.0.0.1:${ZAP_WEBSWING_PORT:-8080}/zap/   (proxy 127.0.0.1:${ZAP_PROXY_PORT:-8090})"
+    echo "  Juice Shop  http://127.0.0.1:${JUICESHOP_PORT:-3000}  | lewat ZAP: http://juice-shop:3000"
+    echo "  DVWA        http://127.0.0.1:${DVWA_PORT:-8081}  | lewat ZAP: http://dvwa  (admin / password)" ;;
+  esac
+  case "$1" in greenbone|scan|all)
+    echo "  Greenbone   http://127.0.0.1:${GSA_PORT:-9392}  (admin / admin -> ganti: ./lab gb-password)"
+    echo "              Load feed pertama bisa lama; cek Administration > Feed Status." ;;
+  esac
+  case "$1" in nessus|scan|all)
+    echo "  Nessus      https://127.0.0.1:${NESSUS_PORT:-8834}  (${NESSUS_USERNAME:-admin} / password di .env)"
+    echo "              Download plugin pertama bisa 15-60 menit." ;;
+  esac
+  case "$1" in recon|greenbone|nessus|scan|all)
+    echo "  Metasploitable2  ${MSF2_IP:-172.30.10.10}" ;;
+  esac
+}
+
+target_url() {
+  case "${1:-}" in
+    juice|juice-shop) echo "http://juice-shop:3000" ;;
+    dvwa)             echo "http://dvwa" ;;
+    *) die "Target: juice | dvwa" ;;
+  esac
+}
+
+zap_scan() {
+  local script="$1" url name; url="$(target_url "${2:-}")"
+  name="$(echo "$2" | tr -c 'a-zA-Z0-9' '_')-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$REPORTS"; chmod 777 "$REPORTS"
+  echo "[*] $script -> $url (laporan: zap/reports/$name.html)"
+  # Exit code 1/2 from zap-baseline/full-scan means FAIL/WARN alerts were found, not a tool error.
+  set +e
+  docker run --rm --network "$NET" -v "$REPORTS:/zap/wrk:rw" "$ZAP_IMG" \
+    "$script" -t "$url" -r "$name.html" -J "$name.json" -I \
+    -z "-config start.checkForUpdates=false"
+  rc=$?; set -e
+  [ "$rc" -le 2 ] || die "ZAP gagal (exit $rc). Pastikan stage web berjalan: ./lab up web"
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  up)
+    stage="${1:-}"
+    case "$stage" in recon|web|greenbone|nessus|scan|all) ;; *) die "Pilih stage: ./lab up recon|web|greenbone|nessus|scan|all" ;; esac
+    case "$stage" in nessus|scan|all) check_nessus ;; esac
+    mkdir -p "$REPORTS" recon/work; chmod 777 "$REPORTS"
+    # shellcheck disable=SC2046
+    "${DC[@]}" $(profiles_for "$stage") up -d --build
+    print_info "$stage"
+    ;;
+  down)    "${DC[@]}" "${ALL[@]}" down ;;
+  reset)   "${DC[@]}" "${ALL[@]}" down
+           docker volume rm seclab_dvwa-db 2>/dev/null || true
+           echo "[+] Data target dihapus. Jalankan lagi: ./lab up <stage>" ;;
+  purge)   read -rp "Hapus SEMUA volume termasuk feed Greenbone? ketik 'ya': " ok
+           if [ "$ok" = "ya" ]; then "${DC[@]}" "${ALL[@]}" down -v; else echo "Dibatalkan."; fi ;;
+  status)  "${DC[@]}" "${ALL[@]}" ps ;;
+  logs)    "${DC[@]}" "${ALL[@]}" logs -f "$@" ;;
+  shell)
+    svc="${1:-recon}"; [[ "$svc" = recon || "$svc" = osint ]] || die "shell recon | shell osint"
+    "${DC[@]}" "${ALL[@]}" exec "$svc" bash ;;
+  targets)
+    cat <<MSG
+Target lab (scope KS-304):
+  Metasploitable2  ${MSF2_IP:-172.30.10.10}   legacy.lab.local
+  Juice Shop       ${JUICESHOP_IP:-172.30.10.21}   www.lab.local    :3000
+  DVWA             ${DVWA_IP:-172.30.10.22}   dvwa.lab.local   :80
+  DNS (ns1)        ${NS1_IP:-172.30.10.53}   ns1.lab.local    zona lab.local
+Di luar daftar ini = di luar scope.
+MSG
+    ;;
+  check)
+    "${DC[@]}" "${ALL[@]}" ps --services --status running | grep -qx recon \
+      || die "Container recon belum jalan: ./lab up recon"
+    echo "[*] Dari container recon (network targets):"
+    if "${DC[@]}" "${ALL[@]}" exec -T recon ping -c1 -W2 "${MSF2_IP:-172.30.10.10}" >/dev/null 2>&1; then
+      echo "    [OK] Metasploitable2 terjangkau"; else echo "    [??] Metasploitable2 tidak terjangkau"; fi
+    if "${DC[@]}" "${ALL[@]}" exec -T recon curl -s -m 5 -o /dev/null https://example.com; then
+      echo "    [BAHAYA] Internet TERJANGKAU dari network lab - periksa konfigurasi network!"; exit 1
+    else echo "    [OK] Internet tidak terjangkau (isolasi benar)"; fi
+    ;;
+  gb-password)
+    pw="${GSA_ADMIN_PASSWORD:-}"
+    [ -n "$pw" ] || { read -rsp "Password baru admin Greenbone: " pw; echo; }
+    "${DC[@]}" "${ALL[@]}" exec -u gvmd gvmd gvmd --user=admin --new-password="$pw"
+    echo "[+] Password admin Greenbone diganti." ;;
+  baseline) zap_scan zap-baseline.py "${1:-}" ;;
+  fullscan) zap_scan zap-full-scan.py "${1:-}" ;;
+  *) sed -n '2,19p' "$0"; exit 1 ;;
+esac

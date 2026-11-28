@@ -1,9 +1,13 @@
-.PHONY: up down reset status logs baseline-juice baseline-dvwa full-juice
-up:             ; ./scripts/lab.sh up
-down:           ; ./scripts/lab.sh down
-reset:          ; ./scripts/lab.sh reset
-status:         ; ./scripts/lab.sh status
-logs:           ; ./scripts/lab.sh logs
-baseline-juice: ; ./scripts/lab.sh baseline juice
-baseline-dvwa:  ; ./scripts/lab.sh baseline dvwa
-full-juice:     ; ./scripts/lab.sh fullscan juice
+.PHONY: help recon web greenbone nessus scan all down reset status targets check
+help:      ; @./lab
+recon:     ; ./lab up recon
+web:       ; ./lab up web
+greenbone: ; ./lab up greenbone
+nessus:    ; ./lab up nessus
+scan:      ; ./lab up scan
+all:       ; ./lab up all
+down:      ; ./lab down
+reset:     ; ./lab reset
+status:    ; ./lab status
+targets:   ; ./lab targets
+check:     ; ./lab check
